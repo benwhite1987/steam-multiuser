@@ -1,0 +1,12 @@
+# Local configuration, never package or commit an actual device's settings
+steam-multiuser.conf
+__pycache__/
+*.py[cod]
+*.swp
+*.swo
+*~
+.DS_Store
+*.pkg.tar.*
+*.tar.gz
+pkg/
+src/

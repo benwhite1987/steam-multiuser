@@ -1,0 +1,24 @@
+name: Checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y acl bubblewrap passt rsync shellcheck
+      - name: Validate launcher and packaged modules
+        run: |
+          bash -n steam-multiuser.sh
+          shellcheck steam-multiuser.sh
+          sha256sum -c modules.sha256
+          ./steam-multiuser.sh --version
+      - name: Run disposable integration and unit tests
+        run: python3 -B -m unittest discover -s tests -b -v

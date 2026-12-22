@@ -1,13 +1,14 @@
 # steam-multiuser configuration
 #
 # Copy this file to /etc/steam-multiuser.conf and edit as needed.
-# Any value set here overrides the corresponding default in steam-multiuser.sh.
-# All derived paths and diagnostic messages adapt automatically.
+# Only these two keys are recognized. No shell execution or variable expansion.
+# Quote paths with spaces, e.g. LIBRARY='/mnt/Game Drive/Steam'.
 #
 #   sudo cp /etc/steam-multiuser.conf.example /etc/steam-multiuser.conf
 
 # Path to the shared Steam library.
-# This directory holds the shared game files and the per-user bind-mount target.
+# Parent directories must be root owned, not writable by group or others.
+# The shared library's private mount targets are used only by --launch.
 # Default: /steam-library
 #LIBRARY=/steam-library
 
