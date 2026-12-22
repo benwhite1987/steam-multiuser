@@ -40,21 +40,57 @@ jobs:
           shellcheck steam-multiuser.sh
           sha256sum -c modules.sha256
           ./steam-multiuser.sh --version
-      - name: Probe runner namespaces and private networking
+      - name: Prepare runner namespaces and private networking
         run: |
-          id
-          cat /etc/subuid /etc/subgid
-          ls -l /dev/net/tun /etc/resolv.conf
-          ip -4 route || true
-          ip -6 route || true
-          uid=$(awk -F: -v user="$(id -un)" '$1==user {print $2}' /etc/subuid)
-          gid=$(awk -F: -v user="$(id -un)" '$1==user {print $2}' /etc/subgid)
-          unshare --user --map-root-user \
-            --map-users=1000:"$uid":1 --map-users=1001:"$((uid + 1))":1 \
-            --map-groups=1000:"$gid":1 --map-groups=1001:"$((gid + 1))":1 \
-            --map-groups=65534:"$((gid + 2))":1 \
-            -- bwrap --dev-bind / / -- bash -lc 'id; cat /proc/self/uid_map; cat /proc/self/gid_map; mkdir -p /tmp/alice; chown 1000:0 /tmp/alice'
-          pasta --foreground --config-net --no-pidns --no-map-gw -t none -u none -T none -U none -- /usr/bin/true
+          # Keep the probe from skipping the suite; public annotations carry the runner facts.
+          set +e
+          user=$(id -un)
+          if ! grep -q "^${user}:" /etc/subuid; then
+            echo "${user}:100000:65536" | sudo tee -a /etc/subuid
+          fi
+          if ! grep -q "^${user}:" /etc/subgid; then
+            echo "${user}:100000:65536" | sudo tee -a /etc/subgid
+          fi
+          if [ ! -e /dev/net/tun ]; then
+            sudo modprobe tun
+          fi
+          sudo chmod 666 /dev/net/tun
+          {
+            id
+            cat /etc/subuid /etc/subgid
+            ls -l /dev/net/tun /etc/resolv.conf
+            ip -4 route
+            ip -6 route
+            uid=$(awk -F: -v user="$user" '$1==user {print $2; exit}' /etc/subuid)
+            gid=$(awk -F: -v user="$user" '$1==user {print $2; exit}' /etc/subgid)
+            echo "subuid_start=${uid} subgid_start=${gid}"
+            unshare --user --map-root-user \
+              --map-users=1000:"$uid":1 --map-users=1001:"$((uid + 1))":1 \
+              --map-groups=1000:"$gid":1 --map-groups=1001:"$((gid + 1))":1 \
+              --map-groups=65534:"$((gid + 2))":1 \
+              -- bwrap --dev-bind / / -- bash -c 'id; cat /proc/self/uid_map; cat /proc/self/gid_map; mkdir -p /tmp/alice; chown 1000:0 /tmp/alice'
+            echo "mapped_chown_rc=$?"
+            pasta --foreground --config-net --no-pidns --no-map-gw -t none -u none -T none -U none -- /usr/bin/true
+            echo "pasta_rc=$?"
+          } > /tmp/steam-multiuser-probe.log 2>&1
+          cat /tmp/steam-multiuser-probe.log
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = Path("/tmp/steam-multiuser-probe.log").read_text(errors="replace").splitlines()
+          interesting = [
+              line for line in lines
+              if line.strip() and (
+                  "rc=" in line
+                  or line.startswith(("uid=", "subuid_", "mapped_", "pasta_"))
+                  or any(token in line.lower() for token in (
+                      "error", "fail", "denied", "invalid", "chown", "unshare",
+                      "newuidmap", "newgidmap", "bwrap:", "pasta", "no such",
+                  ))
+              )
+          ]
+          for line in (interesting or lines)[:40]:
+              print(f"::notice::{line}")
+          PY
       - name: Run disposable integration and unit tests
         run: |
           set +e
@@ -75,8 +111,13 @@ jobs:
               if emit and line.strip():
                   print(f"::error::{line}")
                   count += 1
-                  if count >= 80:
+                  if count >= 40:
                       break
+          probe = Path("/tmp/steam-multiuser-probe.log")
+          if probe.exists():
+              for line in probe.read_text(errors="replace").splitlines():
+                  if line.strip():
+                      print(f"::error::probe: {line}")
           PY
             exit "$status"
           fi
