@@ -151,7 +151,7 @@ MAPPED_BOX = [
 ]
 
 
-def subordinate_start(path):
+def subordinate_start(path, minimum=2):
     user = pwd.getpwuid(os.getuid()).pw_name
     try:
         lines = Path(path).read_text().splitlines()
@@ -159,7 +159,7 @@ def subordinate_start(path):
         raise unittest.SkipTest(f"{path} is required to map sandbox UIDs") from exc
     for line in lines:
         name, start, count = line.split(":")
-        if name == user and int(count) >= 2:
+        if name == user and int(count) >= minimum:
             return int(start)
     raise unittest.SkipTest(f"{path} has no subordinate range for {user}")
 SETUP = r"""
@@ -199,17 +199,15 @@ class CliTests(unittest.TestCase):
 
     def mapped_sandbox(self, script, timeout=30):
         uid = subordinate_start("/etc/subuid")
-        gid = subordinate_start("/etc/subgid")
+        # auto maps the subordinate groups, including the nobody group bwrap leaves behind.
+        subordinate_start("/etc/subgid", 65534)
         command = [
             "unshare",
             "--user",
             "--map-root-user",
-            f"--map-users=1000:{uid}:1",
-            f"--map-users=1001:{uid + 1}:1",
-            f"--map-groups=1000:{gid}:1",
-            f"--map-groups=1001:{gid + 1}:1",
-            # bwrap leaves the unmapped nobody group on the process.
-            f"--map-groups=65534:{gid + 2}:1",
+            # util-linux 2.39 keeps only the last --map-users/--map-groups.
+            f"--map-users=1000:{uid}:2",
+            "--map-groups=auto",
             *MAPPED_BOX,
             SETUP + script,
         ]
