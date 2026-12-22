@@ -72,8 +72,9 @@ Inspect the underlying targets for data; do not delete their contents.
    concurrent installs or updates. Test `--launch -- steam://store` in the
    second session; it should reuse that session.
 5. Exit both clients and verify that the per-user relays and helper processes
-   exit. Test online multiplayer, offline startup and LAN/Remote Play
-   separately: `pasta` is configured for outbound access, not inbound hosting.
+   exit. Test online multiplayer and offline startup. LAN discovery, hosting,
+   and Remote Play stay postponed to a later release: `pasta` is configured
+   for outbound access, not inbound hosting.
 
 `python3 -B -m unittest discover -s tests -p test_ipc.py -v` includes a live
 two-process check using synthetic data, **not** authenticated Steam accounts.
@@ -158,13 +159,33 @@ WinSavedGames` or skipped rule. Stop on any conflict or unexpected empty list.
 
 ## 4. Transfers and release
 
-On a disposable, backed-up filesystem, preview and then test migration of
-matching and conflicting installs. Check inactive home backups, Workshop files,
-AppIDs, build IDs, both Steam registrations, and file contents. Repeat relocation
-to a separate mounted filesystem with spaces in its path. Test interruption,
-insufficient space, a failed config update, rollback, and retry. Retain both
-copies until all accounts have verified the result.
+Qualify `--migrate` and `--move` on a disposable filesystem, never on the live
+shared library. Preview first. Cover matching and conflicting installs, inactive
+home backups, Workshop files, AppIDs, build IDs, both Steam registrations, and
+file contents. Relocate to a destination with spaces in its path. Cover
+interruption, insufficient space, a failed config update, rollback, and retry.
+The Bubblewrap CLI sandbox and unit fixtures are the disposable evidence for
+this release. Retain both copies until all accounts have verified a later live
+transfer, if one is ever required.
 
-Build the local package, inspect its file list and run the installed version
-and tests on a clean Arch system. Require passing CI, actual account-switch
-results, rollback evidence and explicit approval before publishing any release.
+Clean Arch package qualification is postponed. When a host with KVM, more RAM,
+and more disk is available, run it headless:
+
+1. Use QEMU/KVM with a serial console only, 4 vCPU, 8 GiB RAM, and a 40 GiB
+   disk. Boot an official Arch cloud image or a minimal Arch install.
+2. Install `base-devel`, `python`, `acl`, `rsync`, `bubblewrap`, `passt`, and
+   `shellcheck`.
+3. Copy the checkout or built package into the guest. If building from the
+   checkout, run `makepkg -f` as a normal user.
+4. Inspect the package file list: `/usr/bin/steam-multiuser.sh`,
+   `/usr/lib/steam-multiuser/steam_multiuser/*.py`, docs, license, and the
+   example config.
+5. Install with pacman. Run `/usr/bin/steam-multiuser.sh --version`, `bash -n`,
+   `shellcheck`, `sha256sum -c modules.sha256`, and
+   `python3 -B -m unittest discover -s tests -b -v`.
+6. Require the live IPC and namespace tests to pass, not skip. Save the
+   package listing, version output, and test log.
+
+Require passing CI, actual account-switch results, rollback evidence and
+explicit approval before publishing any release. The postponed LAN/Remote Play
+and clean Arch runs do not block pushing `develop` for CI.

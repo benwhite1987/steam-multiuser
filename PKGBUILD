@@ -12,8 +12,8 @@ optdepends=('steam: native Steam client for --launch')
 source=('steam-multiuser.sh' 'steam-multiuser.conf.example' 'README.md' 'TESTING.md' 'LICENSE' 'modules.sha256')
 sha256sums=('56462edee764b678a3e9079e3acb39a693af2e10940fece3356d15cea0a61d60'
             'b8b847e8884f69fa7bb16e979c2e779049c780a6430e6484d8413d63683a525b'
-            '468f96c6ab697896da1f9c637cdbb59c115fbfb39b04b5fa1e4ce2383330b593'
-            '66e59512818beaf4a16de1d56cbc76603ab6f6163d3f7d6751d8164b817828b4'
+            '409ddb645364752f569728a2baaa8226d20c05a2ae57f59ee6b99163e864e2e3'
+            '5c6b273637df90d4bd100c5eda88f66a4437ca2eb25a61dd70db3b78b5e06f20'
             '5319a96d05a7c279bf68acf58f57b1ece8b3ab2c3dd7af23205f2b8e53da548d'
             '5b78f20c4446cbf7002985978dbf08c1c96fc97fe7baf78e01b49fed592fc614')
 

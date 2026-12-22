@@ -1,5 +1,7 @@
 """Exercise the real CLI in a disposable filesystem, never on a Steam install."""
 
+import os
+import pwd
 import shutil
 import subprocess
 import unittest
@@ -54,6 +56,8 @@ BOX = [
     "/run",
     "--dir",
     "/var",
+    "--dir",
+    "/home",
     "--uid",
     "0",
     "--gid",
@@ -67,6 +71,84 @@ BOX = [
     "/bin/bash",
     "-c",
 ]
+# Migration has to become the fake gaming UIDs. The default sandbox maps only
+# the caller to root, so this variant keeps an outer subordinate UID map.
+MAPPED_BOX = [
+    "bwrap",
+    "--unshare-ipc",
+    "--unshare-pid",
+    "--unshare-net",
+    "--unshare-uts",
+    "--unshare-cgroup",
+    "--die-with-parent",
+    "--new-session",
+    "--clearenv",
+    "--setenv",
+    "PATH",
+    "/usr/bin",
+    "--setenv",
+    "HOME",
+    "/root",
+    "--dir",
+    "/usr",
+    "--ro-bind",
+    "/usr/bin",
+    "/usr/bin",
+    "--ro-bind",
+    "/usr/lib",
+    "/usr/lib",
+    "--ro-bind",
+    "/usr/share",
+    "/usr/share",
+    "--dir",
+    "/usr/local",
+    "--symlink",
+    "usr/bin",
+    "/bin",
+    "--symlink",
+    "usr/lib",
+    "/lib",
+    "--ro-bind",
+    "/usr/lib64",
+    "/lib64",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    "--tmpfs",
+    "/tmp",
+    "--dir",
+    "/etc",
+    "--dir",
+    "/root",
+    "--dir",
+    "/run",
+    "--dir",
+    "/var",
+    "--dir",
+    "/home",
+    "--ro-bind",
+    str(ROOT),
+    "/home/code",
+    "--chdir",
+    "/home/code",
+    "--",
+    "/bin/bash",
+    "-c",
+]
+
+
+def subordinate_start(path):
+    user = pwd.getpwuid(os.getuid()).pw_name
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError as exc:
+        raise unittest.SkipTest(f"{path} is required to map sandbox UIDs") from exc
+    for line in lines:
+        name, start, count = line.split(":")
+        if name == user and int(count) >= 2:
+            return int(start)
+    raise unittest.SkipTest(f"{path} has no subordinate range for {user}")
 SETUP = r"""
 set -eu
 mkdir -p /usr/local/bin /etc/pam.d /run/systemd/system /steam-library/steamapps/common
@@ -90,14 +172,41 @@ snapshot() {
 
 @unittest.skipUnless(shutil.which("bwrap"), "bubblewrap required for CLI integration tests")
 class CliTests(unittest.TestCase):
-    def sandbox(self, script):
+    def sandbox(self, script, timeout=15):
         result = subprocess.run(
             BOX + [SETUP + script],
             stdin=subprocess.DEVNULL,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=15,
+            timeout=timeout,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+        return result.stdout
+
+    def mapped_sandbox(self, script, timeout=30):
+        uid = subordinate_start("/etc/subuid")
+        gid = subordinate_start("/etc/subgid")
+        command = [
+            "unshare",
+            "--user",
+            "--map-root-user",
+            f"--map-users=1000:{uid}:1",
+            f"--map-users=1001:{uid + 1}:1",
+            f"--map-groups=1000:{gid}:1",
+            f"--map-groups=1001:{gid + 1}:1",
+            # bwrap leaves the unmapped nobody group on the process.
+            f"--map-groups=65534:{gid + 2}:1",
+            *MAPPED_BOX,
+            SETUP + script,
+        ]
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
         )
         self.assertEqual(result.returncode, 0, result.stdout)
         return result.stdout
@@ -145,6 +254,87 @@ test ! -f '/mnt/Game Drive/steamapps/compatdata/save'
 test ! -e /etc/steam-multiuser.conf
 test -f "$S/compatdata/save"
 """)
+
+    def test_migrate_copies_personal_games_and_supports_rollback_and_retry(self):
+        self.mapped_sandbox(
+            r"""
+# The default fixture leaves an incomplete shared manifest. Migration inventories
+# the shared library after copying, so start from an empty managed library.
+rm -f "$S/appmanifest_42.acf" "$S/downloading/partial"
+printf 'root:x:0:0::/root:/bin/bash\nalice:x:1000:0::/home/alice:/bin/bash\nbob:x:1001:0::/home/bob:/bin/bash\n' >/etc/passwd
+printf 'gamers:x:0:alice,bob\nroot:x:0:\n' >/etc/group
+B=/home/bob/.local/share/Steam/steamapps
+mkdir -p "$A/common/Lab Game" "$A/workshop/content/42" "$A/../config" \
+         "$B/common/Lab Game" "$B/workshop/content/42" /home/bob/.local/share/Steam/config
+echo unchanged > "$A/common/Lab Game/example"
+echo custom > "$A/workshop/content/42/mod"
+echo unchanged > "$B/common/Lab Game/example"
+echo custom > "$B/workshop/content/42/mod"
+manifest='"AppState" { "appid" "42" "buildid" "7" "StateFlags" "4" "SizeOnDisk" "9" "installdir" "Lab Game" }'
+printf '%s\n' "$manifest" > "$A/appmanifest_42.acf"
+printf '%s\n' "$manifest" > "$B/appmanifest_42.acf"
+vdf='"libraryfolders" { "0" { "path" "/home/alice/.local/share/Steam" "apps" { "42" "9" "98" "1" } } }'
+printf '%s\n' "$vdf" > "$A/libraryfolders.vdf"
+printf '%s\n' '"libraryfolders" { "0" { "path" "/home/bob/.local/share/Steam" "apps" { "42" "9" } } }' > "$B/libraryfolders.vdf"
+# The sandbox passwd entries use primary group root; there is no alice/bob group.
+chown -R alice:root /home/alice
+chown -R bob:root /home/bob
+./steam-multiuser.sh --init --yes
+
+snapshot_all() {
+    find /etc /usr/local /steam-library /home/alice /home/bob /var /root -printf '%p %m %u %g %T@\n' | sort
+    find /etc /usr/local /steam-library /home/alice /home/bob /var /root -type f -exec sha256sum {} + | sort
+}
+snapshot_all > /tmp/before
+./steam-multiuser.sh --migrate --dry-run
+snapshot_all | diff -u /tmp/before -
+test -f "$A/appmanifest_42.acf"
+test ! -e "$S/common/Lab Game"
+
+./steam-multiuser.sh --migrate --yes >/tmp/migrate.log
+grep -Fq 'Recovery journal:' /tmp/migrate.log
+cmp "$A/common/Lab Game/example" "$S/common/Lab Game/example"
+test "$(cat "$S/workshop/content/42/mod")" = custom
+test "$(cat "$A/common/Lab Game/example")" = unchanged
+test "$(cat "$B/workshop/content/42/mod")" = custom
+test ! -e "$A/appmanifest_42.acf"
+test ! -e "$B/appmanifest_42.acf"
+test -f "$S/appmanifest_42.acf"
+test -n "$(find "$A" -maxdepth 1 -name '.appmanifest_42.acf.*.bak')"
+test -n "$(find "$B" -maxdepth 1 -name '.appmanifest_42.acf.*.bak')"
+grep -Fq '/steam-library' "$A/libraryfolders.vdf"
+grep -Fq '/steam-library' "$B/libraryfolders.vdf"
+grep -Fq '"42"' "$A/libraryfolders.vdf"
+grep -Fq '"98"' "$A/libraryfolders.vdf"
+
+./steam-multiuser.sh --rollback "$(awk '/^Recovery journal:/ {print $3}' /tmp/migrate.log)" --yes
+test -f "$A/appmanifest_42.acf"
+test -f "$B/appmanifest_42.acf"
+grep -Fq '"42"' "$A/libraryfolders.vdf"
+test "$(cat "$A/common/Lab Game/example")" = unchanged
+test -f "$S/common/Lab Game/example"
+
+# A conflicting duplicate must keep both personal trees and publish nothing new.
+rm -rf "$S/common/Lab Game" "$S/workshop/content/42" "$S/appmanifest_42.acf"
+echo user-data > "$B/common/Lab Game/unique.txt"
+chown bob:root "$B/common/Lab Game/unique.txt"
+rc=0; ./steam-multiuser.sh --migrate --yes >/tmp/conflict.log 2>&1 || rc=$?
+test "$rc" = 2
+grep -Fq 'Different content' /tmp/conflict.log
+test "$(cat "$B/common/Lab Game/unique.txt")" = user-data
+test -f "$A/appmanifest_42.acf"
+test -f "$B/appmanifest_42.acf"
+test ! -e "$S/common/Lab Game"
+
+rm "$B/common/Lab Game/unique.txt"
+./steam-multiuser.sh --migrate --yes >/tmp/retry.log
+test -f "$S/appmanifest_42.acf"
+test "$(cat "$S/common/Lab Game/example")" = unchanged
+test ! -e "$A/appmanifest_42.acf"
+test "$(cat "$A/common/Lab Game/example")" = unchanged
+""",
+            timeout=30,
+        )
 
     def test_manual_install_coexists_with_legacy_manager(self):
         self.sandbox(r"""
