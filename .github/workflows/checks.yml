@@ -41,4 +41,17 @@ jobs:
           sha256sum -c modules.sha256
           ./steam-multiuser.sh --version
       - name: Run disposable integration and unit tests
-        run: python3 -B -m unittest discover -s tests -b -v
+        run: |
+          set +e
+          python3 -B -m unittest discover -s tests -b -v > /tmp/steam-multiuser-tests.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/steam-multiuser-tests.log
+          if [ "$status" -ne 0 ]; then
+            # Public check annotations keep the failing assertion visible without admin log access.
+            grep -E '^(FAIL|ERROR): |^AssertionError: |bwrap: |pasta: |newuidmap: |unshare: |steam-multiuser: ' \
+              /tmp/steam-multiuser-tests.log | head -40 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done || true
+            exit "$status"
+          fi

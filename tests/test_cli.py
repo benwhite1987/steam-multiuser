@@ -55,6 +55,10 @@ BOX = [
     "/tmp",
     "--dir",
     "/etc",
+    # Ubuntu's awk is a symlink into /etc/alternatives.
+    "--ro-bind-try",
+    "/etc/alternatives",
+    "/etc/alternatives",
     "--dir",
     "/root",
     "--dir",
@@ -124,6 +128,10 @@ MAPPED_BOX = [
     "/tmp",
     "--dir",
     "/etc",
+    # Ubuntu's awk is a symlink into /etc/alternatives.
+    "--ro-bind-try",
+    "/etc/alternatives",
+    "/etc/alternatives",
     "--dir",
     "/root",
     "--dir",
@@ -255,7 +263,8 @@ grep -F "/mnt/Game Drive" /etc/steam-multiuser.conf
 cmp "$S/appmanifest_42.acf" '/mnt/Game Drive/steamapps/appmanifest_42.acf'
 test -f "$S/compatdata/save"
 test ! -f '/mnt/Game Drive/steamapps/compatdata/save'
-./steam-multiuser.sh --rollback "$(awk '/^Recovery journal:/ {print $3}' /tmp/log)" --yes
+journal=$(grep -F 'Recovery journal:' /tmp/log)
+./steam-multiuser.sh --rollback "${journal##* }" --yes
 test ! -e /etc/steam-multiuser.conf
 test -f "$S/compatdata/save"
 """)
@@ -312,7 +321,8 @@ grep -Fq '/steam-library' "$B/libraryfolders.vdf"
 grep -Fq '"42"' "$A/libraryfolders.vdf"
 grep -Fq '"98"' "$A/libraryfolders.vdf"
 
-./steam-multiuser.sh --rollback "$(awk '/^Recovery journal:/ {print $3}' /tmp/migrate.log)" --yes
+journal=$(grep -F 'Recovery journal:' /tmp/migrate.log)
+./steam-multiuser.sh --rollback "${journal##* }" --yes
 test -f "$A/appmanifest_42.acf"
 test -f "$B/appmanifest_42.acf"
 grep -Fq '"42"' "$A/libraryfolders.vdf"
