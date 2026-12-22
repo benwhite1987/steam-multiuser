@@ -25,6 +25,21 @@ class DesktopTests(unittest.TestCase):
         self.launcher = patch.object(desktop, "launcher", return_value=Path("/usr/local/bin/steam-multiuser-v2"))
         self.launcher.start()
         self.addCleanup(self.launcher.stop)
+        # CI runners have no Steam package, so do not read the host desktop file.
+        stock = (
+            "[Desktop Entry]\n"
+            "Name=Steam\n"
+            "Type=Application\n"
+            "Exec=/usr/bin/steam %U\n"
+            "Actions=Store;\n"
+            "\n"
+            "[Desktop Action Store]\n"
+            "Name=Store\n"
+            "Exec=/usr/bin/steam steam://store\n"
+        )
+        self.stock = patch.object(desktop, "_stock", return_value=stock)
+        self.stock.start()
+        self.addCleanup(self.stock.stop)
 
     def test_preview_install_and_remove_restore_autostart(self):
         before = self.autostart.read_bytes()

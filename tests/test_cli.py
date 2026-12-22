@@ -10,7 +10,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BOX = [
     "bwrap",
-    "--unshare-all",
+    "--unshare-user",
+    "--unshare-ipc",
+    "--unshare-pid",
+    "--unshare-net",
+    "--unshare-uts",
+    "--unshare-cgroup-try",
     "--die-with-parent",
     "--new-session",
     "--clearenv",
@@ -79,7 +84,7 @@ MAPPED_BOX = [
     "--unshare-pid",
     "--unshare-net",
     "--unshare-uts",
-    "--unshare-cgroup",
+    "--unshare-cgroup-try",
     "--die-with-parent",
     "--new-session",
     "--clearenv",

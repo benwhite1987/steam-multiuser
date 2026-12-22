@@ -13,7 +13,27 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y acl bubblewrap passt rsync shellcheck
+          sudo apt-get install -y acl bubblewrap build-essential rsync shellcheck uidmap
+      - name: Allow unprivileged user namespaces
+        run: |
+          # Ubuntu 24.04 AppArmor blocks Bubblewrap on GitHub runners.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-user --unshare-ipc --unshare-pid --unshare-net --unshare-uts \
+            --unshare-cgroup-try --die-with-parent --dev /dev --ro-bind /usr /usr \
+            --symlink usr/bin /bin --symlink usr/lib /lib --ro-bind /usr/lib64 /lib64 \
+            -- /usr/bin/true
+      - name: Install pasta with the flags v2 requires
+        run: |
+          # Ubuntu 24.04 ships passt 2024_02_20, which lacks --dns-host and --no-pidns.
+          curl -fsSL -o /tmp/passt.tar.gz \
+            https://passt.top/passt/snapshot/passt-2026_12_04.a39d958.tar.gz
+          echo '3dfd252344d7195bd924eb02959df002f6e6434c4b210a6f43b9330cbec187c7  /tmp/passt.tar.gz' \
+            | sha256sum -c
+          tar -xzf /tmp/passt.tar.gz -C /tmp
+          make -C /tmp/passt-2026_12_04.a39d958
+          sudo make -C /tmp/passt-2026_12_04.a39d958 prefix=/usr install
+          pasta --help | grep -F -- '--no-pidns'
+          pasta --help | grep -F -- '--dns-host'
       - name: Validate launcher and packaged modules
         run: |
           bash -n steam-multiuser.sh
