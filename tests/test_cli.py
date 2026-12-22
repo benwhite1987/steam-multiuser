@@ -274,6 +274,9 @@ test -f "$S/compatdata/save"
             r"""
 # The default fixture leaves an incomplete shared manifest. Migration inventories
 # the shared library after copying, so start from an empty managed library.
+echo "sandbox_id=$(id)"
+echo "uid_map=$(tr '\n' ';' </proc/self/uid_map)"
+echo "gid_map=$(tr '\n' ';' </proc/self/gid_map)"
 rm -f "$S/appmanifest_42.acf" "$S/downloading/partial"
 printf 'root:x:0:0::/root:/bin/bash\nalice:x:1000:0::/home/alice:/bin/bash\nbob:x:1001:0::/home/bob:/bin/bash\n' >/etc/passwd
 printf 'gamers:x:0:alice,bob\nroot:x:0:\n' >/etc/group

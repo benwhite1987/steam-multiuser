@@ -40,6 +40,21 @@ jobs:
           shellcheck steam-multiuser.sh
           sha256sum -c modules.sha256
           ./steam-multiuser.sh --version
+      - name: Probe runner namespaces and private networking
+        run: |
+          id
+          cat /etc/subuid /etc/subgid
+          ls -l /dev/net/tun /etc/resolv.conf
+          ip -4 route || true
+          ip -6 route || true
+          uid=$(awk -F: -v user="$(id -un)" '$1==user {print $2}' /etc/subuid)
+          gid=$(awk -F: -v user="$(id -un)" '$1==user {print $2}' /etc/subgid)
+          unshare --user --map-root-user \
+            --map-users=1000:"$uid":1 --map-users=1001:"$((uid + 1))":1 \
+            --map-groups=1000:"$gid":1 --map-groups=1001:"$((gid + 1))":1 \
+            --map-groups=65534:"$((gid + 2))":1 \
+            -- bwrap --dev-bind / / -- bash -lc 'id; cat /proc/self/uid_map; cat /proc/self/gid_map; mkdir -p /tmp/alice; chown 1000:0 /tmp/alice'
+          pasta --foreground --config-net --no-pidns --no-map-gw -t none -u none -T none -U none -- /usr/bin/true
       - name: Run disposable integration and unit tests
         run: |
           set +e
@@ -48,10 +63,20 @@ jobs:
           set -e
           cat /tmp/steam-multiuser-tests.log
           if [ "$status" -ne 0 ]; then
-            # Public check annotations keep the failing assertion visible without admin log access.
-            grep -E '^(FAIL|ERROR): |^AssertionError: |bwrap: |pasta: |newuidmap: |unshare: |steam-multiuser: ' \
-              /tmp/steam-multiuser-tests.log | head -40 | while IFS= read -r line; do
-              echo "::error::${line}"
-            done || true
+            # Public check annotations keep the full failing assertion visible without admin log access.
+            python3 - <<'PY'
+          from pathlib import Path
+          lines = Path("/tmp/steam-multiuser-tests.log").read_text(errors="replace").splitlines()
+          emit = False
+          count = 0
+          for line in lines:
+              if line.startswith(("FAIL:", "ERROR:", "======", "------")):
+                  emit = line.startswith(("FAIL:", "ERROR:"))
+              if emit and line.strip():
+                  print(f"::error::{line}")
+                  count += 1
+                  if count >= 80:
+                      break
+          PY
             exit "$status"
           fi

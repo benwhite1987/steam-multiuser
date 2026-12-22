@@ -142,7 +142,8 @@ assert all((Path(p)/"steam-multiuser-disposable").read_text()==label for p in ("
         )
         line = child.stdout.readline()
         if not line:
-            self.fail(child.communicate(timeout=5)[1])
+            err = child.communicate(timeout=5)[1].strip() or "test client produced no output"
+            self.fail(err.replace("\n", " | "))
         return json.loads(line)
 
     def test_independent_loopbacks_shared_memory_temp_and_same_user_uri(self):
