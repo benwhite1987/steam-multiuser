@@ -11,7 +11,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import metadata
+from . import metadata, ui
 from .private import copy_verified, owned_directory
 
 # Scout's container entry point delegates to Soldier.
@@ -122,7 +122,7 @@ def prepare(cfg, home, appid, *, preview=False):
         return rt
     required = tree_size(rt.source)
     space(rt.cache if rt.cache.exists() else home, required)
-    print(f"Prepare {rt.platform}: {required:,} bytes under {rt.cache}", flush=True)
+    ui.step(f"Prepare {rt.platform}: {required:,} bytes under {rt.cache}", preview, flush=True)
     if preview:
         return rt
     for folder in folders:
@@ -250,7 +250,7 @@ def diagnose(cfg, home, report):
         )
     protection = Path("/proc/sys/fs/protected_hardlinks")
     if protection.is_file():
-        print(f"Kernel hard-link protection: {protection.read_text().strip()}")
+        ui.info(f"Kernel hard-link protection: {protection.read_text().strip()}")
     for appid in ids:
         try:
             rt = discover(cfg, home, appid)
@@ -266,6 +266,6 @@ def diagnose(cfg, home, report):
             elif private:
                 report.fail(f"{summary}; {private} private files also at risk")
             else:
-                print(f"{summary}; private platform ready, 0 at risk")
+                ui.passed(f"{summary}; private platform ready, 0 at risk")
         except PREPARATION_ERRORS as exc:
             report.warn(f"Steam Linux Runtime {appid}: {exc}")

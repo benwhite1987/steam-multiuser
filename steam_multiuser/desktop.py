@@ -7,6 +7,7 @@ import stat
 import subprocess
 from pathlib import Path
 
+from . import ui
 from .private import owned_directory
 
 MARKER = "X-Steam-Multiuser=v2"
@@ -134,10 +135,10 @@ def install(*, preview=False, home=None):
         raise ValueError("Install desktop entries as the gaming user, without sudo")
     home = Path(home) if home is not None else _home()
     planned = plan(home)
-    print(f"Desktop integration: {len(planned)} file(s)")
+    ui.step(f"Desktop integration: {len(planned)} file(s)", preview)
     for path, current, _ in planned:
         action = "update" if current is not None else "create"
-        print(f"  {action} {path}")
+        ui.info(f"  {action} {path}")
     if preview or not planned:
         return
     backup = _backup_dir(home)
@@ -188,9 +189,9 @@ def remove(*, preview=False, home=None):
             current = _read_user(path)
             if current and MARKER.encode() in current:
                 actions.append((path, None, current))
-    print(f"Desktop removal: {len(actions)} file(s)")
+    ui.step(f"Desktop removal: {len(actions)} file(s)", preview)
     for path, saved, _ in actions:
-        print(f"  {'restore' if saved else 'remove'} {path}")
+        ui.info(f"  {'restore' if saved else 'remove'} {path}")
     if preview or not actions:
         return
     for path, saved, current in actions:
@@ -221,7 +222,7 @@ def diagnose(report, home=None):
             )
     menu = home / ".local/share/applications/steam.desktop"
     if menu.is_file() and MARKER in menu.read_text(encoding="utf-8", errors="replace"):
-        print("Desktop launcher: Steam menu entry uses --launch")
+        ui.passed("Desktop launcher: Steam menu entry uses --launch")
     elif (Path("/usr/share/applications/steam.desktop")).is_file():
         report.warn("Steam menu entry still uses the stock launcher; run --install-desktop")
 

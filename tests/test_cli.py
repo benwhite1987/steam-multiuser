@@ -447,3 +447,33 @@ for args in '--ad alice' '--check --add alice' '--add' '--move' '--help --repair
 done
 snapshot | diff -u /tmp/before -
 """)
+
+
+class OutputTests(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run(
+            [str(ROOT / "steam-multiuser.sh"), *args],
+            stdin=subprocess.DEVNULL,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+
+    def test_piped_help_version_and_check_stay_plain(self):
+        help_result = self.run_cli("--help")
+        version_result = self.run_cli("--version")
+        check_result = self.run_cli("--check")
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertEqual(version_result.returncode, 0, version_result.stderr)
+        self.assertIn(check_result.returncode, (0, 1, 2), check_result.stderr)
+        self.assertEqual(version_result.stdout, "2.0.0-dev8\n")
+        for text in (help_result.stdout, version_result.stdout, check_result.stdout):
+            self.assertNotIn("\033", text)
+            self.assertNotIn("_____", text)
+        for token in ("DESCRIPTION", "MODES", "--launch", "--prepare-proton", "SUDO REFERENCE"):
+            self.assertIn(token, help_result.stdout)
+        self.assertIn("SUMMARY", check_result.stdout)
+        self.assertIn("issue(s)", check_result.stdout)
+        self.assertIn("[INFO]", check_result.stdout)
+        self.assertNotIn("steam-multiuser\n", help_result.stdout.split("DESCRIPTION", 1)[0])

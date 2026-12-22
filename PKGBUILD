@@ -1,6 +1,6 @@
 # Maintainer: Benjamin White <benwhite1987@gmail.com>
 pkgname=steam-multiuser
-pkgver=2.0.0.dev7
+pkgver=2.0.0.dev8
 pkgrel=1
 pkgdesc="Shared Steam game library manager for multi-user Linux systems"
 arch=('any')
@@ -12,10 +12,10 @@ optdepends=('steam: native Steam client for --launch')
 source=('steam-multiuser.sh' 'steam-multiuser.conf.example' 'README.md' 'TESTING.md' 'LICENSE' 'modules.sha256')
 sha256sums=('56462edee764b678a3e9079e3acb39a693af2e10940fece3356d15cea0a61d60'
             'b8b847e8884f69fa7bb16e979c2e779049c780a6430e6484d8413d63683a525b'
-            '409ddb645364752f569728a2baaa8226d20c05a2ae57f59ee6b99163e864e2e3'
+            '850109065e27f987927c8e902c3f8f48f82200a0a09bf866c587e70c6ae0dbd2'
             '5c6b273637df90d4bd100c5eda88f66a4437ca2eb25a61dd70db3b78b5e06f20'
             '5319a96d05a7c279bf68acf58f57b1ece8b3ab2c3dd7af23205f2b8e53da548d'
-            '5b78f20c4446cbf7002985978dbf08c1c96fc97fe7baf78e01b49fed592fc614')
+            '55b389833bd24d88da7102fe9feac26ec9b01d4706a1e5368fb6259cf76f66d2')
 
 prepare() {
     local module

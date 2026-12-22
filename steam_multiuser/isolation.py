@@ -3,7 +3,7 @@
 import os
 import sys
 
-from . import compat, depots, ipc, proton, runtime, writers
+from . import compat, depots, ipc, proton, runtime, ui, writers
 from .config import PRIVATE, current_user, mountpoints, steam_home
 from .diagnostics import legacy_hook
 
@@ -74,7 +74,7 @@ def launch(cfg, args):
         return ipc.forward(session, args)
 
     def warn(message):
-        print(f"[WARN] {message}", file=sys.stderr)
+        ui.warn(message, stream=sys.stderr)
 
     writers.launch_warning(cfg, warn)
     try:

@@ -6,7 +6,7 @@ import stat
 import tempfile
 from pathlib import Path
 
-from . import metadata, proton, transaction
+from . import metadata, proton, transaction, ui
 from .private import owned_directory
 
 
@@ -112,18 +112,19 @@ def migrate_ids(cfg, home, *, preview):
         changed, changes = retarget(original, replacements)
         if changed != original:
             edits.append((config, original, changed, mode))
-    print(
+    ui.step(
         f"Private tool migration: {len(edits) - bool(changes)} descriptor(s), "
-        f"{len(changes)} selection(s)"
+        f"{len(changes)} selection(s)",
+        preview,
     )
     for game, old in changes.items():
-        print(f"  {game}: {old} -> {replacements[old]}")
+        ui.info(f"  {game}: {old} -> {replacements[old]}")
     if preview or not edits:
         return
 
     # Save only the managed registration(s) and the minimal inverse mapping.
     backup = Path(tempfile.mkdtemp(prefix="cloud-ids-", dir=home / ".steam-multiuser"))
-    print(f"Registration backup: {backup}", flush=True)
+    ui.fix(f"Registration backup: {backup}", flush=True)
     transaction.atomic(backup / "previous-mappings.json", json.dumps(changes).encode(), 0o600, None)
     for path, old, _, _ in edits:
         if path != config:

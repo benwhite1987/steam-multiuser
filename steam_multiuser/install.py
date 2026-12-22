@@ -3,7 +3,7 @@
 import hashlib
 from pathlib import Path
 
-from . import admin, metadata, transaction
+from . import admin, metadata, transaction, ui
 
 PREFIX = Path("/usr/local")
 BIN = PREFIX / "bin/steam-multiuser-v2"
@@ -31,6 +31,7 @@ MODULES = (
     "runtime",
     "transaction",
     "transfer",
+    "ui",
     "writers",
 )
 MANAGED = {BIN, PUBLIC, MARKER, LEGACY}
@@ -94,11 +95,11 @@ def manual(txn, remove, *, upgrade=False):
         restore = old.get(LEGACY)
         for path in sorted(installed, key=lambda p: p == MARKER):
             if path == PUBLIC and restore is not None:
-                print(f"Restore {PUBLIC}")
+                ui.step(f"Restore {PUBLIC}", txn.preview)
                 if not txn.preview:
                     transaction.atomic(PUBLIC, restore, 0o755, old.get(PUBLIC))
                 continue
-            print(f"Remove {path}")
+            ui.step(f"Remove {path}", txn.preview)
             if not txn.preview:
                 path.unlink()
         if restore is None and PUBLIC.exists() and PUBLIC not in installed:
@@ -122,15 +123,18 @@ def manual(txn, remove, *, upgrade=False):
                 raise ValueError(f"Existing legacy backup does not match {PUBLIC}")
             old[LEGACY] = existing
         files.append((LEGACY, legacy))
-        print(f"Preserve legacy manager as {LEGACY}")
+        ui.step(f"Preserve legacy manager as {LEGACY}", txn.preview)
     if upgrade and all(old.get(path) == contents for path, contents in files):
-        print("Manual installation already current")
+        ui.passed("Manual installation already current")
         return
     files.append((MARKER, txn.id.encode()))
     for dest, _ in files:
         if dest.is_symlink() or (dest.exists() and dest not in old):
             raise ValueError(f"Refusing to overwrite {dest}; uninstall a previous v2 copy first")
-    print(f"{'Upgrade' if upgrade else 'Install'} {PUBLIC}, {BIN} and modules under {LIB}")
+    ui.step(
+        f"{'Upgrade' if upgrade else 'Install'} {PUBLIC}, {BIN} and modules under {LIB}",
+        txn.preview,
+    )
     if txn.preview:
         return
     txn.record("manual-install", previous=previous)

@@ -52,6 +52,8 @@ def listener_ready(proc):
 
 
 def diagnose(report):
+    from . import ui
+
     if not os.access(PASTA, os.X_OK):
         report.fail("Private Steam networking requires /usr/bin/pasta (package: passt)")
     if not os.access("/dev/net/tun", os.R_OK | os.W_OK):
@@ -74,7 +76,7 @@ def diagnose(report):
             except (FileNotFoundError, ProcessLookupError):
                 continue
         if not active:
-            print("Steam IPC: no client running for this user")
+            ui.info("Steam IPC: no client running for this user")
         elif len(active) != 1 or not (directory / RELAY).is_socket():
             report.fail("Steam IPC session mismatch; exit completely and restart via --launch")
         elif not all(active.values()):
@@ -82,7 +84,7 @@ def diagnose(report):
                 "Private Steam IPC listener not ready; wait for startup or restart before playing"
             )
         else:
-            print(
+            ui.passed(
                 f"Steam IPC: private 127.0.0.1:{STEAM_PORT} ready; isolated IPC, /tmp and /dev/shm"
             )
     except (OSError, ValueError) as exc:

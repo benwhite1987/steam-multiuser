@@ -8,7 +8,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import admin, metadata, proton
+from . import admin, metadata, proton, ui
 from .config import (
     CONF,
     PRIVATE,
@@ -148,8 +148,11 @@ def move(cfg, value, txn):
     edits = []
     for user in members(cfg):
         edits.extend(admin.registration_plan(user, target, {}, previous=cfg.library))
-    print(f"Copy and verify {required:,} bytes to {target}; update {len(edits)} registration(s)")
-    print(f"Retain {cfg.library} including all private data. No cleanup or unmount.")
+    ui.step(
+        f"Copy and verify {required:,} bytes to {target}; update {len(edits)} registration(s)",
+        txn.preview,
+    )
+    ui.info(f"Retain {cfg.library} including all private data. No cleanup or unmount.")
     if txn.preview:
         return
     stage = target.with_name(f".steam-transfer-{txn.id}")
@@ -198,7 +201,7 @@ def migration_plan(cfg, users):
             for path in metadata.manifests(root):
                 record = metadata.manifest(path)
                 if record["appid"] in proton.VALVE:
-                    print(f"Keeping personal Proton installation and manifest: {path}")
+                    ui.info(f"Keeping personal Proton installation and manifest: {path}")
                     continue
                 if not any(p.is_file() for p in metadata.registrations(steam_home(user))):
                     raise ValueError(f"Initialize Steam registration for {user.pw_name} first")
@@ -253,8 +256,8 @@ def migrate(cfg, txn):
     users = members(cfg)
     games, required = migration_plan(cfg, users)
     space(cfg.apps, required)
-    print(f"{len(games)} personal installation(s), up to {required:,} new bytes")
-    print("Original game trees, Workshop content and unmatched folders remain in place.")
+    ui.info(f"{len(games)} personal installation(s), up to {required:,} new bytes")
+    ui.info("Original game trees, Workshop content and unmatched folders remain in place.")
     if not games:
         return
     apps = admin.inventory(cfg.apps)
@@ -271,7 +274,7 @@ def migrate(cfg, txn):
     # installations are compared against the first copy, never discarded by name.
     for game in games:
         dest = cfg.apps / "common" / game.directory.name
-        print(f"{game.user.pw_name}: {game.path.name} -> {dest}")
+        ui.step(f"{game.user.pw_name}: {game.path.name} -> {dest}", txn.preview)
         if txn.preview:
             continue
         copies = [(game.directory, dest)]

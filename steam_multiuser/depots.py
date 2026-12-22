@@ -1,6 +1,6 @@
 """Detect shared titles whose Windows depots were dropped or left incomplete."""
 
-from . import metadata
+from . import metadata, ui
 
 # Steam StateFlags bits that mean an update, verify or download is in flight.
 BUSY = (
@@ -97,7 +97,7 @@ def diagnose(cfg, report, *, status=False):
                 f"SizeOnDisk {item['size']}, {item['files']} file(s) in "
                 f"{item['installdir']!r}; Steam dropped the shared payload"
             )
-        print(
+        ui.info(
             "Recover damaged titles only after every account uses a valid "
             "compatibility default. Then, with other accounts idle, verify or "
             "reinstall those games from one Steam client."

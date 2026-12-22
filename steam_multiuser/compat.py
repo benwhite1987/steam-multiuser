@@ -5,7 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from . import cloud, metadata, proton, transaction
+from . import cloud, metadata, proton, transaction, ui
 from .private import owned_directory
 
 # CachyOS previously registered the native build as proton-cachyos. The current
@@ -86,6 +86,8 @@ def diagnose(home, report):
                 f"Steam {scope} references missing tool {selected!r}; "
                 f"run --normalize-compat to select {alias!r}"
             )
+    if not issues:
+        ui.passed("Steam compatibility selections use installed tools")
 
 
 def normalize(cfg, home, *, preview):
@@ -101,22 +103,22 @@ def normalize(cfg, home, *, preview):
     planned = replacements(home)
     changes = {}
     if not planned:
-        print("Compatibility aliases: no known missing tool has an installed replacement")
+        ui.info("Compatibility aliases: no known missing tool has an installed replacement")
         return
     if not config.exists():
-        print("Compatibility aliases: no config.vdf to update")
+        ui.info("Compatibility aliases: no config.vdf to update")
         return
     original, mode = cloud._read(config)
     changed, changes = cloud.retarget(original, planned)
-    print(f"Compatibility aliases: {len(changes)} selection(s)")
+    ui.step(f"Compatibility aliases: {len(changes)} selection(s)", preview)
     for game, old in changes.items():
-        print(f"  {game}: {old} -> {planned[old]}")
+        ui.info(f"  {game}: {old} -> {planned[old]}")
     if preview or not changes or changed == original:
         return
     cache = home / ".steam-multiuser"
     owned_directory(cache, create=True)
     backup = Path(tempfile.mkdtemp(prefix="compat-", dir=cache))
-    print(f"Compatibility backup: {backup}", flush=True)
+    ui.fix(f"Compatibility backup: {backup}", flush=True)
     transaction.atomic(
         backup / "previous-mappings.json", json.dumps(changes).encode(), 0o600, None
     )

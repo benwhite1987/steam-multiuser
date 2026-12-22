@@ -5,7 +5,7 @@ import os
 import stat
 import subprocess
 
-from . import metadata, permissions, proton
+from . import metadata, permissions, proton, ui
 from .config import PRIVATE, SHARED, account, mountpoints, steam_home
 from .transaction import acl_state, as_user, pinned
 
@@ -68,7 +68,10 @@ def repair(cfg, txn):
     for path in metadata.manifests(cfg.apps):
         metadata.manifest(path)
         changed += fix_permissions(path, gid, txn)
-    print(f"Permission changes: {count} directories, {changed} manifests. No content edits.")
+    ui.step(
+        f"Permission changes: {count} directories, {changed} manifests. No content edits.",
+        txn.preview,
+    )
 
 
 def initialize(cfg, txn):
@@ -83,7 +86,7 @@ def initialize(cfg, txn):
     try:
         grp.getgrnam(cfg.group)
     except KeyError:
-        print(f"Create group {cfg.group}")
+        ui.step(f"Create group {cfg.group}", txn.preview)
         if not txn.preview:
             subprocess.run(["groupadd", cfg.group], check=True)
     for path in (cfg.library, cfg.apps, *(cfg.apps / key for key in SHARED + PRIVATE)):
@@ -96,13 +99,13 @@ def initialize(cfg, txn):
             if not private and path.stat().st_uid:
                 raise ValueError(f"Expected root-owned directory: {path}")
             continue
-        print(f"Create {path}")
+        ui.step(f"Create {path}", txn.preview)
         if not txn.preview:
             path.mkdir(mode=0 if private else 0o750)
     if not txn.preview:
         repair(cfg, txn)
     else:
-        print("Set group ownership, setgid and ACLs on shared directories and manifests")
+        ui.info("Set group ownership, setgid and ACLs on shared directories and manifests")
 
 
 def inventory(apps):
@@ -180,7 +183,10 @@ def enroll(cfg, name, remove, txn):
         user, cfg.library, {} if remove else inventory(cfg.apps), remove=remove
     )
     if not primary and enrolled == remove:
-        print(f"{'Remove' if remove else 'Add'} {name} {'from' if remove else 'to'} {cfg.group}")
+        ui.step(
+            f"{'Remove' if remove else 'Add'} {name} {'from' if remove else 'to'} {cfg.group}",
+            txn.preview,
+        )
         if not txn.preview:
             txn.record("membership", name=name, group=cfg.group, before=enrolled)
             subprocess.run(["gpasswd", "-d" if remove else "-a", name, cfg.group], check=True)
@@ -189,5 +195,5 @@ def enroll(cfg, name, remove, txn):
     for edit in edits:
         txn.replace(*edit)
     if not edits:
-        print("No registration edits. If Steam is not initialized, run it once then repeat --add.")
-    print("Log out and in again after membership changes.")
+        ui.info("No registration edits. If Steam is not initialized, run it once then repeat --add.")
+    ui.info("Log out and in again after membership changes.")

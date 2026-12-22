@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import ui
 from .config import account
 from .metadata import read_regular
 from .permissions import ACCESS, DEFAULT, xattr
@@ -160,7 +161,7 @@ class Transaction:
             info = STATE.lstat()
             if not stat.S_ISDIR(info.st_mode) or info.st_uid or info.st_mode & 0o077:
                 raise ValueError(f"Unsafe journal directory: {STATE}")
-            print(f"Recovery journal: {self.id}", flush=True)
+            ui.fix(f"Recovery journal: {self.id}", flush=True)
         with self.log.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"event": event, **data}) + "\n")
             f.flush()
@@ -170,7 +171,7 @@ class Transaction:
     def replace(self, path, old, new, user=None, *, create_mode=0o644):
         if old == new:
             return
-        print(f"Update {path}")
+        ui.step(f"Update {path}", self.preview)
         if self.preview:
             return
         with as_user(user):
@@ -234,7 +235,7 @@ def rollback(identifier, preview, *, installer=False):
     if not preview:
         undo(events, True, announce=False)
     undo(events, preview, announce=True)
-    print("New directories, groups and library copies are retained for manual review.")
+    ui.info("New directories, groups and library copies are retained for manual review.")
 
 
 def undo(events, preview, announce):
@@ -243,13 +244,13 @@ def undo(events, preview, announce):
         if kind == "permissions":
             path = Path(data["path"])
             if announce:
-                print(f"Restore ACLs: {path}")
+                ui.step(f"Restore ACLs: {path}", preview)
             with pinned(path) as fd:
                 restore_acl(fd, data["before"], preview)
         elif kind == "replace":
             path = Path(data["path"])
             if announce:
-                print(f"Restore metadata: {path}")
+                ui.step(f"Restore metadata: {path}", preview)
             with as_user(account(data["user"]) if data["user"] else None):
                 old = base64.b64decode(data["old"]) if data["old"] is not None else None
                 current = read_regular(path) if path.exists() else None
@@ -274,7 +275,7 @@ def undo(events, preview, announce):
                 if hashlib.sha256(read_regular(backup)).hexdigest() != data["digest"]:
                     raise ValueError(f"Changed backup: {backup}")
                 if announce:
-                    print(f"Reactivate {path}")
+                    ui.step(f"Reactivate {path}", preview)
                 if not preview:
                     os.link(backup, path, follow_symlinks=False)
                     sync_directory(path.parent)
@@ -284,7 +285,7 @@ def undo(events, preview, announce):
             name, group = data["name"], data["group"]
             if (name in grp.getgrnam(group).gr_mem) != data["before"]:
                 if announce:
-                    print(f"Restore membership: {name} / {group}")
+                    ui.step(f"Restore membership: {name} / {group}", preview)
                 if not preview:
                     subprocess.run(
                         ["gpasswd", "-a" if data["before"] else "-d", name, group], check=True

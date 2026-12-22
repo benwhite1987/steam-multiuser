@@ -9,7 +9,20 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from steam_multiuser import VERSION, config, diagnostics
+from steam_multiuser import VERSION, config, diagnostics, ui
+
+
+def fail(message):
+    ui.usage_error(message)
+    raise SystemExit(2)
+
+
+def help_settings():
+    try:
+        cfg = config.load()
+    except (OSError, ValueError):
+        cfg = config.Config()
+    return cfg.library, cfg.group
 
 
 def main(argv=None):
@@ -19,6 +32,7 @@ def main(argv=None):
         allow_abbrev=False,
         description="Shared Steam library manager",
     )
+    parser.error = fail
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("-h", "--help", action="store_true", help="show usage")
     modes.add_argument("--version", action="store_true", help="print version")
@@ -129,11 +143,11 @@ def main(argv=None):
         None,
     )
     if args.deep and (action or args.status or args.launch or args.help or args.version):
-        parser.error("--deep requires diagnostic mode")
+        fail("--deep requires diagnostic mode")
     if (args.yes or args.dry_run) and not action:
-        parser.error("--yes/--dry-run require a maintenance operation")
+        fail("--yes/--dry-run require a maintenance operation")
     if args.help:
-        parser.print_help()
+        ui.print_help(*help_settings())
         return 0
     if args.version:
         print(VERSION)
@@ -148,120 +162,103 @@ def main(argv=None):
         from steam_multiuser import cloud
 
         if os.getuid() == 0:
-            parser.error("Migrate private Proton IDs without sudo")
-        if (
-            not args.dry_run
-            and not args.yes
-            and (
-                not sys.stdin.isatty()
-                or input(
-                    "Update legacy private Proton IDs and their Steam selections? [y/N] "
-                ).lower()
-                not in ("y", "yes")
-            )
+            fail("Migrate private Proton IDs without sudo")
+        if not args.dry_run and not args.yes and not ui.confirmed(
+            "Update legacy private Proton IDs and their Steam selections?"
         ):
-            parser.error("Not confirmed; use --dry-run to preview")
+            fail("Not confirmed; use --dry-run to preview")
+        ui.header("MIGRATE PRIVATE PROTON IDS")
         cloud.migrate_ids(
             config.load(), config.steam_home(config.current_user()), preview=args.dry_run
         )
+        if args.dry_run:
+            ui.preview_done()
         return 0
     if args.normalize_compat:
         from steam_multiuser import compat
 
         if os.getuid() == 0:
-            parser.error("Normalize compatibility settings without sudo")
-        if (
-            not args.dry_run
-            and not args.yes
-            and (
-                not sys.stdin.isatty()
-                or input(
-                    "Replace missing compatibility aliases with installed tools? [y/N] "
-                ).lower()
-                not in ("y", "yes")
-            )
+            fail("Normalize compatibility settings without sudo")
+        if not args.dry_run and not args.yes and not ui.confirmed(
+            "Replace missing compatibility aliases with installed tools?"
         ):
-            parser.error("Not confirmed; use --dry-run to preview")
+            fail("Not confirmed; use --dry-run to preview")
+        ui.header("NORMALIZE COMPATIBILITY")
         compat.normalize(
             config.load(), config.steam_home(config.current_user()), preview=args.dry_run
         )
         if args.dry_run:
-            print("Preview only. No changes made.")
+            ui.preview_done()
         return 0
     if args.install_desktop or args.remove_desktop:
         from steam_multiuser import desktop
 
         if os.getuid() == 0:
-            parser.error("Change desktop entries without sudo")
-        if (
-            not args.dry_run
-            and not args.yes
-            and (
-                not sys.stdin.isatty()
-                or input("Update this user's Steam desktop entries? [y/N] ").lower()
-                not in ("y", "yes")
-            )
+            fail("Change desktop entries without sudo")
+        if not args.dry_run and not args.yes and not ui.confirmed(
+            "Update this user's Steam desktop entries?"
         ):
-            parser.error("Not confirmed; use --dry-run to preview")
+            fail("Not confirmed; use --dry-run to preview")
+        ui.header("REMOVE DESKTOP ENTRIES" if args.remove_desktop else "INSTALL DESKTOP ENTRIES")
         if args.remove_desktop:
             desktop.remove(preview=args.dry_run)
         else:
             desktop.install(preview=args.dry_run)
         if args.dry_run:
-            print("Preview only. No changes made.")
+            ui.preview_done()
         return 0
     if args.prepare_proton is not None or args.prepare_runtime is not None:
         from steam_multiuser import proton, runtime
 
         if os.getuid() == 0:
-            parser.error("Prepare private tools as the gaming user without sudo")
+            fail("Prepare private tools as the gaming user without sudo")
         cfg = config.load()
         if cfg.gid not in {*os.getgroups(), os.getgid()}:
-            parser.error(f"Group {cfg.group} is not active in this session")
+            fail(f"Group {cfg.group} is not active in this session")
         home = config.steam_home(config.current_user())
         if not (home / "steamapps").is_dir():
-            parser.error("Initialize Steam for this account first")
-        if not args.yes and not args.dry_run:
-            if not sys.stdin.isatty() or input(
-                "Prepare private tool files? [y/N] "
-            ).lower() not in ("y", "yes"):
-                parser.error("Not confirmed; use --dry-run to preview")
+            fail("Initialize Steam for this account first")
+        if not args.yes and not args.dry_run and not ui.confirmed("Prepare private tool files?"):
+            fail("Not confirmed; use --dry-run to preview")
+        ui.header(
+            "PREPARE PRIVATE RUNTIME"
+            if args.prepare_runtime is not None
+            else "PREPARE PRIVATE PROTON"
+        )
         if args.prepare_runtime is not None:
             keys = (
                 runtime.installed(cfg) if args.prepare_runtime == "all" else [args.prepare_runtime]
             )
             if not keys:
-                parser.error("No supported shared Steam Linux Runtimes found")
+                fail("No supported shared Steam Linux Runtimes found")
             for key in keys:
                 rt = runtime.prepare(cfg, home, key, preview=args.dry_run)
                 if args.dry_run and rt.base.is_dir():
-                    print(f"{rt.depot.name}: current private platform; no copy required")
+                    ui.info(f"{rt.depot.name}: current private platform; no copy required")
                 elif not args.dry_run:
-                    print(f"{rt.depot.name}: private hard-link probe passed; {rt.work}")
+                    ui.fix(f"{rt.depot.name}: private hard-link probe passed; {rt.work}")
         else:
             proton.prepare(cfg, home, args.prepare_proton, preview=args.dry_run)
         if args.dry_run:
-            print("Preview only. No changes made.")
+            ui.preview_done()
         return 0
     if not args.dry_run and os.geteuid() != 0:
-        parser.error("Maintenance requires root; use --dry-run to preview")
+        fail("Maintenance requires root; use --dry-run to preview")
     if (
         args.dry_run
         and os.getuid()
         and action in ("add", "remove", "rollback", "migrate", "move", "uninstall", "upgrade")
     ):
-        parser.error("Cross-account previews and rollback require root")
+        fail("Cross-account previews and rollback require root")
 
     from steam_multiuser import admin, transaction
 
     os.environ["PATH"] = "/usr/bin:/bin"
     os.umask(0o077)
     cfg = None if action in ("rollback", "install", "uninstall", "upgrade") else config.load()
-    print(
-        f"{'Preview' if args.dry_run else 'Maintenance'}: --{action} "
-        f"{getattr(args, action) if getattr(args, action) is not True else ''} "
-        f"{cfg.library if cfg else ''}"
-    )
+    detail = getattr(args, action) if getattr(args, action) is not True else ""
+    ui.header(("PREVIEW" if args.dry_run else "MAINTENANCE") + f": --{action}")
+    ui.info(f"--{action} {detail} {cfg.library if cfg else ''}".rstrip())
     txn = transaction.Transaction(args.dry_run)
 
     def run():
@@ -292,12 +289,10 @@ def main(argv=None):
 
     if args.dry_run:
         run()
-        print("Preview only. No changes made.")
+        ui.preview_done()
     else:
-        if not args.yes and (
-            not sys.stdin.isatty() or input("Proceed? [y/N] ").lower() not in ("y", "yes")
-        ):
-            parser.error("Not confirmed; use --dry-run for a preview")
+        if not args.yes and not ui.confirmed("Proceed?"):
+            fail("Not confirmed; use --dry-run for a preview")
         # A launcher upgrade never operates on Steam, its config, or game data.
         with transaction.locked(code_only=args.upgrade):
             run()
@@ -308,7 +303,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (OSError, ValueError, KeyError, EOFError, subprocess.CalledProcessError) as exc:
-        print(f"steam-multiuser: {exc}", file=sys.stderr)
+        ui.usage_error(exc)
         sys.exit(2)
     except KeyboardInterrupt:
         sys.exit(130)

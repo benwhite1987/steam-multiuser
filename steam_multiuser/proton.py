@@ -11,7 +11,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import metadata
+from . import metadata, ui
 from .private import copy_verified, owned_directory
 
 # Steam's internal compatibility IDs, not folder names or localized display names.
@@ -211,7 +211,7 @@ def diagnose(cfg, home, warn, *, launching=False):
     local = registered(home / "compatibilitytools.d")
     preferred = system.get("proton-cachyos-slr") or next(iter(system.values()), None)
     if preferred and not launching:
-        print(f"Preferred system Proton: {preferred!r}")
+        ui.info(f"Preferred system Proton: {preferred!r}")
     try:
         choices = mappings(home)
     except (ValueError, OSError):
@@ -252,9 +252,13 @@ def diagnose(cfg, home, warn, *, launching=False):
                         == (tool.cache(home) / tool.revision).resolve()
                     )
                     status = "current" if current else "refresh pending on next launch"
-                    print(f"{tool.label}: {status}")
+                    line = f"{tool.label}: {status}"
+                    if current:
+                        ui.passed(line)
+                    else:
+                        ui.info(line)
                 else:
-                    print(
+                    ui.info(
                         f"{tool.name}: shared source, private copy available via --prepare-proton {appid}"
                     )
             if not used:
@@ -332,11 +336,11 @@ def prepare(cfg, home, appid, *, preview=False, automatic=False):
     if previous == dest and dest.exists():
         _validate_copy(tool, dest)
         if not automatic:
-            print(f"{tool.label} is already current")
+            ui.passed(f"{tool.label} is already current")
         return
     required = 0 if dest.exists() else tree_size(tool.source)
     space(cache if cache.exists() else home, required)
-    print(f"Prepare {tool.label}: {required:,} bytes under {cache}", flush=True)
+    ui.step(f"Prepare {tool.label}: {required:,} bytes under {cache}", preview, flush=True)
     if preview:
         return
     for folder in (link.parent, cache.parent, cache):
@@ -364,7 +368,7 @@ def prepare(cfg, home, appid, *, preview=False, automatic=False):
             temp_link.replace(link)
     finally:
         os.close(fd)
-    print(
+    ui.fix(
         f"Registered {tool.label}. Select it in the game's Compatibility settings after restarting Steam."
     )
 
