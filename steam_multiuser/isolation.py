@@ -93,4 +93,6 @@ def launch(cfg, args):
     proton.diagnose(cfg, private.parent, warn, launching=True)
     runtime_prefix = runtime.launch_prefix(cfg, private.parent, warn)
     cmd = command(cfg, private, child, runtime_prefix=runtime_prefix, session=session)
+    # Steam strips inherited ACLs; keep new shared library files group-writable.
+    os.umask(0o002)
     os.execv(cmd[0], cmd)

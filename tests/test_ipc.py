@@ -50,6 +50,40 @@ class IPCTests(unittest.TestCase):
             forward.assert_called_once_with(root / "session", ["steam://store"])
             execute.assert_not_called()
 
+    def test_fresh_launch_keeps_new_library_files_group_writable(self):
+        with tempfile.TemporaryDirectory(dir=Path.home()) as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            cfg = Config(root / "library")
+            cfg.apps.mkdir(parents=True)
+            (root / "Steam/steamapps").mkdir(parents=True)
+            stack.enter_context(patch("os.getuid", return_value=1001))
+            stack.enter_context(patch.object(Config, "gid", os.getegid()))
+            stack.enter_context(patch.object(isolation, "current_user"))
+            stack.enter_context(patch.object(isolation, "steam_home", return_value=root / "Steam"))
+            stack.enter_context(patch.object(isolation, "legacy_hook", return_value=False))
+            stack.enter_context(patch.object(ipc, "session_dir", return_value=root / "session"))
+            stack.enter_context(patch.object(ipc, "clients", return_value=[]))
+            for module, name in (
+                (isolation.compat, "check_launch"),
+                (isolation.writers, "launch_warning"),
+                (isolation.proton, "refresh"),
+                (isolation.proton, "diagnose"),
+                (isolation.runtime, "launch_prefix"),
+            ):
+                stack.enter_context(patch.object(module, name))
+            stack.enter_context(patch.object(isolation.depots, "inspect", return_value=([], [], [])))
+            stack.enter_context(patch.object(isolation, "command", return_value=["/bin/true"]))
+            masks = []
+            stack.enter_context(
+                patch("os.execv", side_effect=lambda *_: masks.append(os.umask(0o022)))
+            )
+            previous = os.umask(0o022)
+            try:
+                isolation.launch(cfg, [])
+            finally:
+                os.umask(previous)
+            self.assertEqual(masks, [0o002])
+
     def test_loopback_dns_uses_the_forwarder_and_preserves_search(self):
         options, text = ipc.resolver("search example.test\nnameserver 127.0.0.53\noptions edns0\n")
         self.assertEqual(options, ["--dns-forward", "169.254.1.1", "--dns-host", "127.0.0.53"])
