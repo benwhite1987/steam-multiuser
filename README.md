@@ -78,7 +78,7 @@ sudo steam-multiuser.sh --init
 sudo steam-multiuser.sh --add alice
 ```
 
-Exit Steam on every account before the first isolated launch. Stock KDE autostart, game shortcuts, and `/usr/bin/steam` bypass the private mounts and IPC boundary. As each gaming user:
+Exit Steam on every account before the first isolated launch. Stock KDE autostart, game shortcuts, and `/usr/bin/steam` bypass the private mounts and IPC boundary. Gale and other tools that call `steam` through `PATH` need a user wrapper, or those launches start an unisolated client and Steam Cloud cannot write Proton saves. As each gaming user:
 
 ```sh
 steam-multiuser.sh --install-desktop --dry-run
@@ -86,7 +86,7 @@ steam-multiuser.sh --install-desktop
 steam-multiuser.sh --launch
 ```
 
-`--launch -- steam://store` opens a link in the isolated client. While that client is running, the same Linux account can forward one `steam://` or `steamlink://` URI through it. Other startup flags need a full restart. `--status` should then report a private Steam IPC listener. A failed launch does not fall back to the host network.
+`--launch -- steam://store` opens a link in the isolated client. While that client is running, the same Linux account can forward one `steam://` or `steamlink://` URI, or one `-applaunch APPID` request with its game arguments. Other startup flags need a full restart. `--status` should then report a private Steam IPC listener. A failed launch does not fall back to the host network.
 
 Concurrent play is supported. Concurrent installs, updates, or file verification are not. Close Steam on every account before maintenance, and review `--dry-run` before applying a change.
 

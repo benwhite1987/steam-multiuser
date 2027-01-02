@@ -116,9 +116,30 @@ class IPCTests(unittest.TestCase):
             ["file:///tmp/example"],
             ["steam://open/library\n"],
             ["steam://" + ("a" * ipc.MAX_URI)],
+            ["-applaunch"],
+            ["-applaunch", "892970", "bad\narg"],
+            ["-silent", "-applaunch", "892970"],
+            ["-applaunch", "0"],
         ):
             with self.subTest(args=args[0][:20]), self.assertRaises(ValueError):
                 ipc.forward(Path("/unused"), args)
+
+    def test_relay_round_trips_applaunch_and_keeps_plain_uris(self):
+        uri = ipc.handoff(["steam://rungameid/613100"])
+        self.assertEqual(uri, b"steam://rungameid/613100")
+        self.assertEqual(ipc._decode_handoff(uri), ["steam://rungameid/613100"])
+        args = [
+            "-applaunch",
+            "892970",
+            "--doorstop-enabled",
+            "true",
+            "--doorstop-target-assembly",
+            "/home/player/.local/share/mod.dll",
+        ]
+        payload = ipc.handoff(args)
+        self.assertTrue(payload.startswith(ipc.HANDOFF))
+        self.assertEqual(ipc._decode_handoff(payload), args)
+        self.assertIsNone(ipc._decode_handoff(b"SMU1\0-applaunch\x00892970\x00bad\narg"))
 
     def test_relay_checks_peer_identity(self):
         peer, other = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -153,6 +174,9 @@ import json,os,socket,sys
 from pathlib import Path
 if sys.argv[1].startswith("steam://"):
     print(json.dumps(dict(uri=sys.argv[1],net=os.stat("/proc/self/ns/net").st_ino)),flush=True)
+    sys.exit(0)
+if sys.argv[1] == "-applaunch":
+    print(json.dumps(dict(args=sys.argv[1:],net=os.stat("/proc/self/ns/net").st_ino)),flush=True)
     sys.exit(0)
 label=sys.argv[1]
 listener=socket.socket()
@@ -233,6 +257,14 @@ assert all((Path(p)/"steam-multiuser-disposable").read_text()==label for p in ("
                 ipc.forward(control, ["steam://open/library"])
                 self.assertEqual(
                     self.read_event(child), {"uri": "steam://open/library", "net": event["net"]}
+                )
+                ipc.forward(control, ["-applaunch", "892970", "--doorstop-enabled", "true"])
+                self.assertEqual(
+                    self.read_event(child),
+                    {
+                        "args": ["-applaunch", "892970", "--doorstop-enabled", "true"],
+                        "net": event["net"],
+                    },
                 )
                 output, err = child.communicate("exit\n", timeout=8)
                 self.assertEqual(child.returncode, 0, output + err)

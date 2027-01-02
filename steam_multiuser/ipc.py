@@ -17,6 +17,10 @@ PASTA = Path("/usr/bin/pasta")
 STEAM = "/usr/bin/steam"
 STEAM_PORT = 57343
 MAX_URI = 8192
+MAX_HANDOFF = 16384
+MAX_ARGS = 32
+MAX_ARG = 4096
+HANDOFF = b"SMU1\0"
 RELAY = "launch.sock"
 
 
@@ -249,39 +253,91 @@ def _valid_uri(uri):
     return len(uri) <= MAX_URI and re.fullmatch(rb"steam(?:link)?://[!-~]+", uri) is not None
 
 
+def _applaunch_payload(args):
+    """Accept only -applaunch APPID and the game arguments that follow it."""
+    if not 2 <= len(args) <= MAX_ARGS or args[0] != "-applaunch":
+        return None
+    if re.fullmatch(r"[1-9][0-9]{0,9}", args[1]) is None:
+        return None
+    encoded = []
+    for arg in args:
+        if (
+            not arg
+            or len(arg) > MAX_ARG
+            or any(ord(char) < 32 or ord(char) == 127 for char in arg)
+        ):
+            return None
+        try:
+            encoded.append(arg.encode("utf-8"))
+        except UnicodeEncodeError:
+            return None
+    payload = HANDOFF + b"\0".join(encoded)
+    if len(payload) > MAX_HANDOFF:
+        return None
+    return payload
+
+
+def handoff(args):
+    """Encode one URI or one validated -applaunch request for the private relay."""
+    if len(args) == 1:
+        try:
+            uri = args[0].encode("ascii")
+        except UnicodeEncodeError:
+            uri = b""
+        if _valid_uri(uri):
+            return uri
+    payload = _applaunch_payload(args)
+    if payload is not None:
+        return payload
+    raise ValueError(
+        "Running Steam accepts one steam:// URI or -applaunch APPID; exit to change launch options"
+    )
+
+
+def _decode_handoff(message):
+    if _valid_uri(message):
+        return [message.decode("ascii")]
+    if not message.startswith(HANDOFF) or len(message) > MAX_HANDOFF:
+        return None
+    try:
+        args = [part.decode("utf-8") for part in message[len(HANDOFF) :].split(b"\0")]
+    except UnicodeDecodeError:
+        return None
+    if _applaunch_payload(args) != message:
+        return None
+    return args
+
+
 def forward(directory, args):
     """Only hand Steam links to the already isolated client of this Linux user."""
     if not args:
         print("Steam is already running in a private session.")
         return
-    if len(args) != 1 or not _valid_uri(args[0].encode()):
-        raise ValueError(
-            "Running Steam accepts one steam:// or steamlink:// URI; exit to change launch options"
-        )
+    payload = handoff(args)
     _directory(directory)
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as sock:
         sock.settimeout(3)
         sock.connect(str(directory / RELAY))
         if not _same_user(sock):
             raise ValueError("Unexpected Steam relay owner")
-        sock.sendall(args[0].encode())
+        sock.sendall(payload)
         if sock.recv(16) != b"OK":
             raise ValueError("Steam URI handoff failed")
 
 
 def _relay(server, client):
-    # No shell, arbitrary commands, command-line options or Steam credentials
-    # cross this socket. The normal Steam CLI handles the URI inside its namespace.
+    # No shell, arbitrary commands, or Steam credentials cross this socket.
+    # The normal Steam CLI handles a URI or -applaunch inside its namespace.
     process = None
     with server.accept()[0] as request:
         request.settimeout(2)
         try:
             if not _same_user(request):
                 return
-            uri = request.recv(MAX_URI + 1)
-            if not _valid_uri(uri) or client.poll() is not None:
+            args = _decode_handoff(request.recv(MAX_HANDOFF + 1))
+            if args is None or client.poll() is not None:
                 return
-            process = subprocess.Popen([STEAM, uri.decode("ascii")], stdin=subprocess.DEVNULL)
+            process = subprocess.Popen([STEAM, *args], stdin=subprocess.DEVNULL)
             request.sendall(b"OK")
         except OSError:
             pass
